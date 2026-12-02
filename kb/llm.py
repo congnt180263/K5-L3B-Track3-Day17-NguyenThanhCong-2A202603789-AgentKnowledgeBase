@@ -171,13 +171,58 @@ def _bedrock(model: str, system: str, prompt: str, max_tokens: int) -> tuple[str
 def _openai(model: str, system: str, prompt: str, max_tokens: int) -> tuple[str, int, int]:
     from openai import OpenAI
 
-    client = OpenAI(base_url=os.getenv("OPENAI_BASE_URL") or None)
-    resp = client.chat.completions.create(
-        # Newer OpenAI models take max_completion_tokens and reject a custom temperature.
-        model=model, max_completion_tokens=max_tokens,
-        messages=[{"role": "system", "content": system}, {"role": "user", "content": prompt}])
+    headers_raw = os.getenv("OPENAI_HTTP_HEADERS", "").strip()
+    headers = json.loads(headers_raw) if headers_raw else None
+    client = OpenAI(
+        base_url=os.getenv("OPENAI_BASE_URL") or None,
+        default_headers=headers,
+        timeout=float(os.getenv("OPENAI_TIMEOUT", "240")),
+    )
+    if os.getenv("OPENAI_WIRE_API", "chat").lower() == "responses":
+        kwargs: dict = {
+            "model": model,
+            "instructions": system,
+            "input": prompt,
+            "max_output_tokens": max(max_tokens, THINKING_FLOOR),
+        }
+        effort = os.getenv("OPENAI_REASONING_EFFORT", "").strip()
+        if effort:
+            kwargs["reasoning"] = {"effort": effort}
+        store = os.getenv("OPENAI_STORE", "").strip().lower()
+        if store in ("false", "0", "no"):
+            kwargs["store"] = False
+        resp = client.responses.create(**kwargs)
+        text = resp.output_text or ""
+        u = resp.usage
+        tin = u.input_tokens if u else approx_tokens(system + prompt)
+        tout = u.output_tokens if u else approx_tokens(text)
+        return text, tin, tout
+
+    kwargs = {
+        "model": model,
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+    }
+    tok_key = "max_tokens" if os.getenv("OPENAI_USE_MAX_TOKENS", "").lower() in ("1", "true", "yes") else "max_completion_tokens"
+    kwargs[tok_key] = max(max_tokens, THINKING_FLOOR, 32768)
+    if os.getenv("OPENAI_TEMPERATURE", "").strip():
+        kwargs["temperature"] = float(os.environ["OPENAI_TEMPERATURE"])
+    if os.getenv("OPENAI_TOP_P", "").strip():
+        kwargs["top_p"] = float(os.environ["OPENAI_TOP_P"])
+    if os.getenv("OPENAI_STREAM", "").lower() in ("1", "true", "yes"):
+        parts, tin, tout = [], None, None
+        for chunk in client.chat.completions.create(**kwargs, stream=True):
+            if getattr(chunk, "choices", None):
+                parts.append(chunk.choices[0].delta.content or "")
+            if getattr(chunk, "usage", None):
+                tin, tout = chunk.usage.prompt_tokens, chunk.usage.completion_tokens
+        text = "".join(parts)
+        return text, tin if tin is not None else approx_tokens(system + prompt), tout if tout is not None else approx_tokens(text)
+
+    resp = client.chat.completions.create(**kwargs)
     u = resp.usage
-    return resp.choices[0].message.content or "", u.prompt_tokens, u.completion_tokens
+    tin = u.prompt_tokens if u else approx_tokens(system + prompt)
+    tout = u.completion_tokens if u else approx_tokens(resp.choices[0].message.content or "")
+    return resp.choices[0].message.content or "", tin, tout
 
 
 def _claude_cli(model: str, system: str, prompt: str, max_tokens: int) -> tuple[str, int, int]:
@@ -251,6 +296,8 @@ def chat(prompt: str, system: str = "You are a helpful assistant.", tier: str = 
     for attempt in range(4):
         try:
             text, tin, tout = fn(model, system, prompt, max_tokens)
+            if provider != "stub" and not text.strip():
+                raise RuntimeError("Empty response from model")
             break
         except Exception as exc:  # retry transient errors with backoff
             if attempt == 3 or provider == "stub":
@@ -265,7 +312,7 @@ def chat(prompt: str, system: str = "You are a helpful assistant.", tier: str = 
     u.output_tokens += tout
     u.by_tier[tier][0] += tin
     u.by_tier[tier][1] += tout
-    if provider != "stub":
+    if provider != "stub" and text.strip():
         row = {"key": key, "text": text, "in": tin, "out": tout, "sec": round(sec, 2)}
         with _lock:
             cache[key] = row
