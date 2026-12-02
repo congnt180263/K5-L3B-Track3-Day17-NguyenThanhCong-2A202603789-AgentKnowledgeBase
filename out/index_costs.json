@@ -4,10 +4,50 @@
     "topics": 22,
     "duplicates": 16,
     "conflict_lines": 37,
-    "calls": 22,
-    "input_tokens": 79807,
-    "output_tokens": 210156,
-    "llm_seconds": 2483.8,
-    "cost_usd": 2.2612
+    "calls": 132,
+    "input_tokens": 215005,
+    "output_tokens": 294071,
+    "llm_seconds": 3278.2,
+    "cost_usd": 3.3707
+  },
+  "graph": {
+    "nodes": 1203,
+    "edges": 4346,
+    "node_types": {
+      "Symbol": 266,
+      "Feature": 262,
+      "Option": 174,
+      "Page": 110,
+      "Value": 103,
+      "Component": 78,
+      "Method": 73,
+      "Library": 50,
+      "Event": 36,
+      "Mode": 29,
+      "Section": 11,
+      "Object": 11
+    },
+    "relations": {
+      "MENTIONED_IN": 1375,
+      "RELATED": 758,
+      "MENTIONS": 434,
+      "LINKS_TO": 347,
+      "CONFIGURED_BY": 261,
+      "MEMBER_OF": 256,
+      "REQUIRES": 247,
+      "PART_OF": 207,
+      "IN_SECTION": 110,
+      "NEXT": 95,
+      "DEFAULT_IS": 94,
+      "IGNORES": 61,
+      "ALTERNATIVE_TO": 44,
+      "INCOMPATIBLE_WITH": 35,
+      "REPLACED_BY": 22
+    },
+    "calls": 110,
+    "input_tokens": 121235,
+    "output_tokens": 436877,
+    "llm_seconds": 3561.6,
+    "cost_usd": 4.6112
   }
 }
